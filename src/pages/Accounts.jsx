@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Plus, X, Copy, Check } from "lucide-react";
 import { post, patch } from "../api";
 import { useLoad } from "../hooks/useLoad.js";
 import {
@@ -17,7 +17,10 @@ export function Accounts() {
     [creating, setCreating] = useState(false),
     [err, setErr] = useState(""),
     [credential, setCredential] = useState(""),
+    [copied, setCopied] = useState(false),
+    [search, setSearch] = useState(""),
     [busy, setBusy] = useState(false);
+
   async function submit(e) {
     e.preventDefault();
     setBusy(true);
@@ -27,7 +30,10 @@ export function Accounts() {
       const r = edit
         ? await patch("/usuarios/" + edit.id, { ...d, version: edit.version })
         : await post("/usuarios", d);
-      if (r.credencial) setCredential(r.credencial);
+      if (r.credencial) {
+        setCredential(r.credencial);
+        setCopied(false);
+      }
       setEdit(null);
       setCreating(false);
       reload();
@@ -37,12 +43,31 @@ export function Accounts() {
       setBusy(false);
     }
   }
+
+  async function copyCredential() {
+    try {
+      await navigator.clipboard.writeText(credential);
+      setCopied(true);
+    } catch {
+      setErr("Selecciona y copia manualmente la credencial mostrada.");
+    }
+  }
+
+  const q = search.trim().toLowerCase();
+  const filtered = (data || []).filter(
+    (u) =>
+      !q ||
+      `${u.nombre} ${u.correo} ${u.identificador} ${u.rol}`
+        .toLowerCase()
+        .includes(q),
+  );
+
   return (
     <>
       <PageHead
         eyebrow="ADMINISTRACIÓN DE ACCESOS"
         title="Comunidad y cuentas"
-        description="Autoriza el acceso y conserva el control de los permisos institucionales."
+        description="Autoriza cuentas institucionales, asigna roles y emite credenciales temporales de acceso."
       >
         <button
           className="button primary"
@@ -56,23 +81,43 @@ export function Accounts() {
       </PageHead>
       <ErrorBox message={err} />
       {credential && (
-        <section className="panel form-panel">
+        <section className="panel form-panel highlight-panel">
           <h2>Credencial temporal emitida</h2>
           <p>
             Entrega este valor únicamente a la persona cuya identidad
-            verificaste. Vence en 15 minutos y solo funciona una vez.
+            verificaste. Vence en 15 minutos y solo funciona una vez en{" "}
+            <strong>Activa o recupera tu acceso</strong>.
           </p>
           <code className="credential">{credential}</code>
-          <button className="button" onClick={() => setCredential("")}>
-            Ocultar credencial
-          </button>
+          <div className="row" style={{ marginTop: "12px" }}>
+            <button
+              type="button"
+              className="button secondary"
+              onClick={copyCredential}
+            >
+              {copied ? <Check size={16} /> : <Copy size={16} />}
+              {copied ? "Credencial copiada" : "Copiar credencial"}
+            </button>
+            <button
+              type="button"
+              className="button"
+              onClick={() => setCredential("")}
+            >
+              Ocultar credencial
+            </button>
+          </div>
         </section>
       )}
       {(creating || edit) && (
         <section className="panel form-panel">
-          <div className="section-head">
+          <div
+            className="section-head"
+            style={{ padding: "0 0 14px", marginBottom: "16px" }}
+          >
             <h2>
-              {edit ? "Administrar cuenta" : "Registrar cuenta institucional"}
+              {edit
+                ? `Administrar cuenta · ${edit.nombre}`
+                : "Registrar cuenta institucional"}
             </h2>
             <button
               className="icon-button"
@@ -113,7 +158,7 @@ export function Accounts() {
                     name="identificador"
                     required
                     maxLength={20}
-                    hint="Alumno: ocho dígitos. Personal: nómina institucional."
+                    hint="Alumno: ocho dígitos. Personal o docente: nómina institucional."
                   />
                 </>
               )}
@@ -141,6 +186,7 @@ export function Accounts() {
             <Textarea
               label="Motivo e identidad verificada"
               name="motivo"
+              placeholder="Ej. Credencial institucional revisada en ventanilla"
               minLength={3}
               maxLength={1000}
               required
@@ -152,6 +198,19 @@ export function Accounts() {
         </section>
       )}
       <section className="panel">
+        <div className="catalog-filter-bar">
+          <Input
+            label="Buscar usuario"
+            placeholder="Nombre, correo, número de control o rol…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          {data && (
+            <span className="muted catalog-count">
+              {filtered.length} de {data.length} cuentas
+            </span>
+          )}
+        </div>
         {data ? (
           <div className="table-scroll">
             <table>
@@ -165,11 +224,11 @@ export function Accounts() {
                 </tr>
               </thead>
               <tbody>
-                {data.map((u) => (
+                {filtered.map((u) => (
                   <tr key={u.id}>
                     <td>
                       <strong>{u.nombre}</strong>
-                      <small>{u.correo}</small>
+                      <small className="cell-sub">{u.correo}</small>
                     </td>
                     <td>{u.identificador}</td>
                     <td>{u.rol}</td>
@@ -198,6 +257,7 @@ export function Accounts() {
                                 { motivo },
                               );
                               setCredential(r.credencial);
+                              setCopied(false);
                               reload();
                             } catch (e) {
                               setErr(e.message);

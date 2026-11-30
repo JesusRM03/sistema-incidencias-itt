@@ -20,9 +20,9 @@ import {
   Menu,
   ChevronRight,
   ShieldCheck,
-  Building2,
 } from "lucide-react";
-import { post } from "../api";
+import { api, post } from "../api";
+import { ROLE_META } from "../constants.js";
 import logo from "../assets/logo-itt.png";
 import { ErrorBox } from "./ui.jsx";
 import { Dashboard } from "../pages/Dashboard.jsx";
@@ -36,13 +36,47 @@ import { Accounts } from "../pages/Accounts.jsx";
 import { Catalogs } from "../pages/Catalogs.jsx";
 import { Audit } from "../pages/Audit.jsx";
 
+const SECTION_TITLES = {
+  "/dashboard": "Resumen",
+  "/mis-incidencias": "Incidencias",
+  "/nueva-incidencia": "Nuevo reporte",
+  "/mapa": "Mapa del campus",
+  "/notificaciones": "Notificaciones",
+  "/reportes": "Reportes",
+  "/administracion": "Usuarios",
+  "/catalogos": "Catálogos y QR",
+  "/auditoria": "Auditoría",
+};
+
 export function Shell({ user, onLogout }) {
   const location = useLocation();
   const opener = useRef(null),
     sidebar = useRef(null);
   const [menu, setMenu] = useState(false),
-    [logoutError, setLogoutError] = useState("");
+    [logoutError, setLogoutError] = useState(""),
+    [unread, setUnread] = useState(0);
   const admin = user.rol_id === 3;
+  const roleInfo = ROLE_META[user.rol_id] || ROLE_META[1];
+
+  useEffect(() => {
+    let active = true;
+    function refreshNotices() {
+      api("/notificaciones")
+        .then((rows) => {
+          if (active && Array.isArray(rows)) {
+            setUnread(rows.filter((n) => !n.leida_en).length);
+          }
+        })
+        .catch(() => {});
+    }
+    refreshNotices();
+    window.addEventListener("itt-notifications-updated", refreshNotices);
+    return () => {
+      active = false;
+      window.removeEventListener("itt-notifications-updated", refreshNotices);
+    };
+  }, [location.pathname]);
+
   useEffect(() => {
     if (!menu) return;
     const links = sidebar.current.querySelectorAll("a,button");
@@ -71,7 +105,8 @@ export function Shell({ user, onLogout }) {
       trigger?.focus();
     };
   }, [menu]);
-  const links = [
+
+  const primaryLinks = [
     ["/dashboard", "Resumen", LayoutDashboard],
     [
       "/mis-incidencias",
@@ -80,15 +115,21 @@ export function Shell({ user, onLogout }) {
     ],
     ["/mapa", "Mapa del campus", MapPin],
     ["/notificaciones", "Notificaciones", Bell],
-    ...(admin
-      ? [
-          ["/reportes", "Reportes", ChartNoAxesColumn],
-          ["/administracion", "Usuarios", Users],
-          ["/catalogos", "Catálogos y QR", Settings],
-          ["/auditoria", "Auditoría", ShieldCheck],
-        ]
-      : []),
   ];
+
+  const adminLinks = admin
+    ? [
+        ["/reportes", "Reportes", ChartNoAxesColumn],
+        ["/catalogos", "Catálogos y QR", Settings],
+        ["/administracion", "Usuarios", Users],
+        ["/auditoria", "Auditoría", ShieldCheck],
+      ]
+    : [];
+
+  const currentSection = location.pathname.startsWith("/incidencias/")
+    ? "Detalle de incidencia"
+    : SECTION_TITLES[location.pathname] || "Infraestructura";
+
   async function logout() {
     if (!window.confirm("¿Quieres cerrar tu sesión?")) return;
     setLogoutError("");
@@ -99,6 +140,7 @@ export function Shell({ user, onLogout }) {
       setLogoutError(e.message);
     }
   }
+
   return (
     <div className="app-shell">
       <a className="skip-link" href="#contenido">
@@ -126,33 +168,31 @@ export function Shell({ user, onLogout }) {
             Cerrar menú
           </button>
         )}
-        <div className="sidebar-session">
-          <button className="sidebar-logout" type="button" onClick={logout}>
-            <LogOut size={18} aria-hidden="true" />
-            Cerrar sesión
-          </button>
-          <ErrorBox message={logoutError} />
-        </div>
-        <p className="nav-label">ESPACIO DE TRABAJO</p>
         <nav aria-label="Navegación principal">
-          {links.map(([url, label, Icon]) => (
+          <p className="nav-label">
+            {admin ? "OPERACIÓN DIARIA" : "ESPACIO DE TRABAJO"}
+          </p>
+          {primaryLinks.map(([url, label, Icon]) => (
             <NavLink key={url} to={url} onClick={() => setMenu(false)}>
-              <Icon size={19} />
-              {label}
+              <Icon size={18} aria-hidden="true" />
+              <span>{label}</span>
             </NavLink>
           ))}
+          {adminLinks.length > 0 && (
+            <>
+              <p className="nav-label">GESTIÓN Y ANÁLISIS</p>
+              {adminLinks.map(([url, label, Icon]) => (
+                <NavLink key={url} to={url} onClick={() => setMenu(false)}>
+                  <Icon size={18} aria-hidden="true" />
+                  <span>{label}</span>
+                </NavLink>
+              ))}
+            </>
+          )}
         </nav>
         <div className="sidebar-bottom">
-          <div className="sidebar-note">
-            <Building2 size={20} />
-            <strong>
-              Cuidar el campus
-              <br />
-              empieza con un reporte.
-            </strong>
-          </div>
           <div className="profile">
-            <span className="avatar">
+            <span className="avatar" aria-hidden="true">
               {user.nombre
                 .split(" ")
                 .slice(0, 2)
@@ -161,9 +201,14 @@ export function Shell({ user, onLogout }) {
             </span>
             <div>
               <strong>{user.nombre}</strong>
-              <small>{user.rol}</small>
+              <small>{roleInfo.shortRole} · {user.identificador}</small>
             </div>
           </div>
+          <button className="sidebar-logout" type="button" onClick={logout}>
+            <LogOut size={17} aria-hidden="true" />
+            Cerrar sesión
+          </button>
+          <ErrorBox message={logoutError} />
         </div>
       </aside>
       {menu && (
@@ -176,7 +221,7 @@ export function Shell({ user, onLogout }) {
       )}
       <div className="workspace" inert={menu}>
         <header className="topbar">
-          <div className="row">
+          <div className="row topbar-crumb">
             <button
               className="icon-button mobile-menu"
               onClick={() => setMenu(!menu)}
@@ -187,19 +232,34 @@ export function Shell({ user, onLogout }) {
             >
               <Menu size={22} />
             </button>
-            <span>Instituto Tecnológico de Toluca</span>
-            <ChevronRight size={14} />
-            <strong>Infraestructura</strong>
+            <span>ITT</span>
+            <ChevronRight size={14} aria-hidden="true" />
+            <strong>{currentSection}</strong>
           </div>
-          <ThemePicker />
-          <span className="top-date">
-            {new Date().toLocaleDateString("es-MX", {
-              timeZone: "America/Mexico_City",
-              day: "numeric",
-              month: "long",
-              year: "numeric",
-            })}
-          </span>
+          <div className="topbar-tools">
+            <span className={"role-pill r-" + user.rol_id}>
+              {roleInfo.badge}
+            </span>
+            {unread > 0 && (
+              <Link
+                className="unread-pill"
+                to="/notificaciones"
+                aria-label={`${unread} notificaciones sin leer`}
+              >
+                <Bell size={15} aria-hidden="true" />
+                <span>{unread} sin leer</span>
+              </Link>
+            )}
+            <ThemePicker />
+            <span className="top-date">
+              {new Date().toLocaleDateString("es-MX", {
+                timeZone: "America/Mexico_City",
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              })}
+            </span>
+          </div>
         </header>
         <main id="contenido" className="main-content">
           <Routes>

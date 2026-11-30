@@ -1,14 +1,24 @@
 import { useState, useEffect, useRef } from "react";
-import { MapPin, Camera, ScanLine } from "lucide-react";
+import {
+  MapPin,
+  Camera,
+  ScanLine,
+  CheckCircle2,
+  ZoomIn,
+  ZoomOut,
+  X,
+} from "lucide-react";
 import { photosToJSON } from "../api";
 import map from "../assets/mapa-itt.jpg";
 import jsQR from "jsqr";
 import { Field, Input, Select, ErrorBox } from "./ui.jsx";
-
 import { reveal } from "../navigation.js";
 
 function searchable(value) {
-  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase();
 }
 
 export function LocationPicker({
@@ -21,62 +31,122 @@ export function LocationPicker({
 }) {
   const [building, setBuilding] = useState(""),
     [spaceQuery, setSpaceQuery] = useState(""),
+    [zoom, setZoom] = useState(1),
+    [shared, setShared] = useState(""),
     roomPanel = useRef(null);
+
+  const activeBuildings = catalogs?.edificio.filter((b) => b.activo) || [];
+  const buildingsById = new Map(activeBuildings.map((b) => [b.id, b]));
   const spaces =
     catalogs?.espacio.filter(
-      (e) =>
-        catalogs.edificio.some((b) => b.id === e.edificio_id && b.activo) &&
-        e.activo,
+      (e) => buildingsById.has(e.edificio_id) && e.activo,
     ) || [];
+
   const selected = spaces.find((e) => String(e.id) === String(space));
   const activeId = String(selected?.edificio_id || building);
-  const activeBuilding = catalogs?.edificio.find((b) => String(b.id) === activeId);
+  const activeBuilding = activeBuildings.find(
+    (b) => String(b.id) === activeId,
+  );
   const rooms = spaces.filter((r) => String(r.edificio_id) === activeId);
+
   const pins = new Map();
-  for (const building of catalogs?.edificio || []) {
-    const room = spaces.find((r) => r.edificio_id === building.id && r.mapa_x != null && r.mapa_y != null);
+  for (const b of activeBuildings) {
+    const room = spaces.find(
+      (r) => r.edificio_id === b.id && r.mapa_x != null && r.mapa_y != null,
+    );
     if (!room) continue;
-    const position = room.mapa_x + "/" + room.mapa_y;
+    const position = Number(room.mapa_x).toFixed(4) + "/" + Number(room.mapa_y).toFixed(4);
     if (!pins.has(position)) pins.set(position, { room, buildings: [] });
-    pins.get(position).buildings.push(building);
+    pins.get(position).buildings.push(b);
   }
-  const [shared, setShared] = useState("");
+
   const query = searchable(spaceQuery.trim());
-  const matches = query && mapOpen
-    ? spaces.filter((room) => searchable(room.clave + " " + room.nombre).includes(query))
+  const allMatches = query
+    ? spaces.filter((room) => {
+        const b = buildingsById.get(room.edificio_id);
+        return searchable(
+          `${b?.clave || ""} ${b?.nombre || ""} ${room.clave} ${room.nombre}`,
+        ).includes(query);
+      })
     : [];
+  const matches = allMatches.slice(0, 12);
+  const matchedBuildingIds = new Set(allMatches.map((r) => r.edificio_id));
+
   function chooseBuilding(id) {
     setBuilding(String(id));
     setSpace("");
     setShared("");
   }
+
   return (
     <>
       {catalogs?.demostracion && (
-        <p className="muted">Ubicaciones ficticias de la demostración.</p>
+        <p className="muted">
+          Plano oficial del ITT con edificios y salones representativos habilitados para pruebas.
+        </p>
       )}
-      {mapOpen && (
-        <div className="room-search">
-          <Input label="Buscar salón" placeholder="Clave o nombre del espacio" value={spaceQuery}
-            onChange={(event) => setSpaceQuery(event.target.value)} />
-          {query && (
-            matches.length ? (
-              <ul aria-label="Salones encontrados">
-                {matches.map((room) => (
-                  <li key={room.id}>
-                    <button type="button" className="button" onClick={() => {
-                      chooseBuilding(room.edificio_id);
-                      setSpace(String(room.id));
-                      setSpaceQuery("");
-                      requestAnimationFrame(() => reveal(roomPanel.current));
-                    }}>{room.clave} · {room.nombre}</button>
-                  </li>
-                ))}
-              </ul>
-            ) : <p className="muted" role="status">No encontramos salones con esa búsqueda.</p>
+
+      <div className="room-search">
+        <div className="search-input-wrap">
+          <Input
+            label="Buscar salón"
+            placeholder="Clave, edificio o nombre (ej. T-02, cómputo, cafetería, B-1…)"
+            value={spaceQuery}
+            onChange={(event) => setSpaceQuery(event.target.value)}
+          />
+          {spaceQuery && (
+            <button
+              type="button"
+              className="search-clear icon-button"
+              aria-label="Limpiar búsqueda de salón"
+              onClick={() => setSpaceQuery("")}
+            >
+              <X size={16} />
+            </button>
           )}
         </div>
-      )}
+        {query &&
+          (matches.length ? (
+            <>
+              <ul aria-label="Salones encontrados">
+                {matches.map((room) => {
+                  const b = buildingsById.get(room.edificio_id);
+                  return (
+                    <li key={room.id}>
+                      <button
+                        type="button"
+                        className="button small"
+                        onClick={() => {
+                          chooseBuilding(room.edificio_id);
+                          setSpace(String(room.id));
+                          setSpaceQuery("");
+                          if (roomPanel.current) {
+                            requestAnimationFrame(() =>
+                              reveal(roomPanel.current),
+                            );
+                          }
+                        }}
+                      >
+                        {room.clave} · {room.nombre}
+                        {b ? ` (${b.clave})` : ""}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {allMatches.length > matches.length && (
+                <small className="muted">
+                  Mostrando {matches.length} de {allMatches.length} coincidencias. Escribe más letras para acotar.
+                </small>
+              )}
+            </>
+          ) : (
+            <p className="muted" role="status">
+              No encontramos edificios ni salones con esa búsqueda.
+            </p>
+          ))}
+      </div>
+
       <div className="form-grid">
         <Select
           label="Edificio"
@@ -85,63 +155,178 @@ export function LocationPicker({
             chooseBuilding(e.target.value);
           }}
         >
-          <option value="">Selecciona un edificio</option>
-          {catalogs?.edificio
-            .filter((x) => x.activo)
-            .map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.clave} · {b.nombre}
-              </option>
-            ))}
+          <option value="">Selecciona un edificio ({activeBuildings.length} disponibles)</option>
+          {activeBuildings.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.clave} · {b.nombre}
+            </option>
+          ))}
         </Select>
         <Select
-          label="Aula o espacio" name="espacio" error={invalidSpace}
+          label="Aula o espacio"
+          name="espacio"
+          error={invalidSpace}
           value={space}
           onChange={(e) => setSpace(e.target.value)}
           required
         >
-          <option value="">Selecciona un espacio</option>
-          {spaces
-            .filter(
-              (e) =>
-                String(e.edificio_id) ===
-                String(selected?.edificio_id || building),
-            )
-            .map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.clave} · {e.nombre}
-              </option>
-            ))}
+          <option value="">
+            {activeId
+              ? `Selecciona un espacio (${rooms.length})`
+              : "Primero elige un edificio o busca arriba"}
+          </option>
+          {rooms.map((e) => (
+            <option key={e.id} value={e.id}>
+              {e.clave} · {e.nombre}
+            </option>
+          ))}
         </Select>
       </div>
+
+      {selected && activeBuilding && (
+        <div className="selected-space-banner" role="status">
+          <CheckCircle2 size={18} aria-hidden="true" />
+          <div>
+            <strong>
+              {selected.clave} · {selected.nombre}
+            </strong>
+            <span>
+              Edificio {activeBuilding.clave} · {activeBuilding.nombre}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => chooseBuilding("")}
+          >
+            Cambiar
+          </button>
+        </div>
+      )}
+
       {showMap && (
         <details className="map-details" open={mapOpen || undefined}>
           <summary>
-            <MapPin size={17} /> Seleccionar en el mapa del campus
+            <MapPin size={17} aria-hidden="true" />{" "}
+            {mapOpen
+              ? `Plano interactivo del campus (${pins.size} ubicaciones)`
+              : "Seleccionar en el mapa del campus"}
           </summary>
-          <p className="muted">
-            Toca la clave de un edificio y elige el salón. Las posiciones de la demo son ilustrativas.
-          </p>
-          <div className="campus-plan">
-            <img src={map} alt="Plano del campus del Tecnológico de Toluca" />
-            {[...pins].map(([position, { room, buildings }]) => (
-              <button type="button" className="campus-pin" key={position}
-                style={{ left: Number(room.mapa_x)*100+"%", top: Number(room.mapa_y)*100+"%" }}
-                aria-label={"Elegir edificio " + buildings.map((b) => b.clave+" · "+b.nombre).join(", ")}
-                aria-pressed={buildings.some((b) => String(b.id) === activeId)}
-                onClick={() => {
-                  if (buildings.length === 1) chooseBuilding(buildings[0].id);
-                  else { chooseBuilding(""); setShared(position); }
-                  requestAnimationFrame(() => reveal(roomPanel.current));
-                }}>{buildings.map((b) => b.clave).join(" / ")}</button>
-            ))}
+          <div className="map-toolbar">
+            <p className="muted">
+              Toca la clave de un edificio sobre el plano y elige abajo su aula o área.
+            </p>
+            <div className="zoom-controls" role="group" aria-label="Zoom del mapa">
+              <button
+                type="button"
+                className="button small"
+                disabled={zoom <= 1}
+                onClick={() => setZoom((z) => Math.max(1, +(z - 0.65).toFixed(2)))}
+              >
+                <ZoomOut size={14} aria-hidden="true" /> Alejar
+              </button>
+              <span className="zoom-readout">{Math.round(zoom * 100)}%</span>
+              <button
+                type="button"
+                className="button small"
+                disabled={zoom >= 2.3}
+                onClick={() => setZoom((z) => Math.min(2.3, +(z + 0.65).toFixed(2)))}
+              >
+                <ZoomIn size={14} aria-hidden="true" /> Acercar
+              </button>
+            </div>
           </div>
+
+          <div className="campus-plan-viewport">
+            <div
+              className="campus-plan"
+              style={
+                zoom > 1
+                  ? { width: `${Math.round(zoom * 100)}%`, maxWidth: "none" }
+                  : undefined
+              }
+            >
+              <img src={map} alt="Plano del campus del Tecnológico de Toluca" />
+              {[...pins].map(([position, { room, buildings }]) => {
+                const isPressed = buildings.some(
+                  (b) => String(b.id) === activeId,
+                );
+                const isMatch =
+                  query.length > 0 &&
+                  buildings.some((b) => matchedBuildingIds.has(b.id));
+                const isDimmed = query.length > 0 && !isMatch && !isPressed;
+                const tooltipText = buildings
+                  .map((b) => `${b.clave} · ${b.nombre}`)
+                  .join(" / ");
+                return (
+                  <button
+                    type="button"
+                    className={
+                      "campus-pin" +
+                      (isMatch ? " match" : "") +
+                      (isDimmed ? " dim" : "")
+                    }
+                    key={position}
+                    style={{
+                      left: Number(room.mapa_x) * 100 + "%",
+                      top: Number(room.mapa_y) * 100 + "%",
+                    }}
+                    title={tooltipText}
+                    data-tooltip={tooltipText}
+                    aria-label={"Elegir edificio " + tooltipText}
+                    aria-pressed={isPressed}
+                    onClick={() => {
+                      if (buildings.length === 1)
+                        chooseBuilding(buildings[0].id);
+                      else {
+                        chooseBuilding("");
+                        setShared(position);
+                      }
+                      requestAnimationFrame(() => reveal(roomPanel.current));
+                    }}
+                  >
+                    {buildings.map((b) => b.clave).join(" / ")}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="campus-rooms" ref={roomPanel} tabIndex={-1}>
-            {shared && pins.get(shared)?.buildings.map((b) => <button type="button" className="button small" key={b.id} onClick={() => chooseBuilding(b.id)}>{b.clave} · {b.nombre}</button>)}
-            {activeBuilding && <>
-              <h3>{activeBuilding.clave} · {activeBuilding.nombre}</h3>
-              <div className="room-list">{rooms.map((r) => <button type="button" className="button small" key={r.id} aria-pressed={String(r.id) === String(space)} onClick={() => setSpace(String(r.id))}>{r.clave} · {r.nombre}</button>)}</div>
-            </>}
+            {shared &&
+              pins.get(shared)?.buildings.map((b) => (
+                <button
+                  type="button"
+                  className="button small"
+                  key={b.id}
+                  onClick={() => chooseBuilding(b.id)}
+                >
+                  {b.clave} · {b.nombre}
+                </button>
+              ))}
+            {activeBuilding && (
+              <>
+                <h3>
+                  {activeBuilding.clave} · {activeBuilding.nombre}
+                </h3>
+                <p className="muted campus-rooms-hint">
+                  Selecciona el salón o área específica dentro de este edificio:
+                </p>
+                <div className="room-list">
+                  {rooms.map((r) => (
+                    <button
+                      type="button"
+                      className="button small"
+                      key={r.id}
+                      aria-pressed={String(r.id) === String(space)}
+                      onClick={() => setSpace(String(r.id))}
+                    >
+                      {r.clave} · {r.nombre}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </details>
       )}
@@ -156,13 +341,14 @@ function qrToken(input) {
   try {
     url = new URL(raw);
   } catch {
-    /* Accept a token or a full URL. */
+    /* Acepta token directo o URL completa. */
   }
   const token = url?.searchParams.get("qr");
   if (url?.origin !== location.origin || !/^[a-f0-9]{64}$/.test(token || ""))
     throw new Error("Etiqueta QR inválida. Usa una etiqueta de este sistema.");
   return token;
 }
+
 function decodeFrame(canvas, source, width, height, maxSize) {
   const scale = Math.min(1, maxSize / Math.max(width, height));
   canvas.width = Math.max(1, Math.round(width * scale));
@@ -172,6 +358,7 @@ function decodeFrame(canvas, source, width, height, maxSize) {
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
   return jsQR(image.data, image.width, image.height)?.data;
 }
+
 export function QRScanner({ onToken }) {
   const [open, setOpen] = useState(false),
     [manual, setManual] = useState(""),
@@ -285,7 +472,7 @@ export function QRScanner({ onToken }) {
     <div className="qr-scanner">
       <button
         type="button"
-        className="button"
+        className="button secondary"
         onClick={() => {
           setErr("");
           setOpen(!open);
@@ -295,41 +482,47 @@ export function QRScanner({ onToken }) {
         {open ? "Cerrar cámara" : "Escanear etiqueta QR"}
       </button>
       {open && (
-        <div className="scan-frame"><video
-          ref={video}
-          playsInline
-          muted
-          aria-label="Cámara para lectura QR"
-        /><span aria-hidden="true" /></div>
+        <div className="scan-frame">
+          <video
+            ref={video}
+            playsInline
+            muted
+            aria-label="Cámara para lectura QR"
+          />
+          <span aria-hidden="true" />
+        </div>
       )}
-      <label>
-        Leer QR desde una fotografía
-        <input
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          onChange={(e) => {
-            const file = e.target.files[0];
-            e.target.value = "";
-            void readPhoto(file);
-          }}
-        />
-      </label>
-      <div className="row">
-        <Input
-          label="Enlace o código de la etiqueta QR"
-          value={manual}
-          onChange={(e) => setManual(e.target.value)}
-        />
-        <button
-          type="button"
-          className="button"
-          onClick={() => {
-            setOpen(false);
-            lookup(manual);
-          }}
-        >
-          Consultar
-        </button>
+      <div className="qr-alt-methods">
+        <label className="qr-photo-label">
+          Leer QR desde una fotografía
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={(e) => {
+              const file = e.target.files[0];
+              e.target.value = "";
+              void readPhoto(file);
+            }}
+          />
+        </label>
+        <div className="row">
+          <Input
+            label="Enlace o código de la etiqueta QR"
+            placeholder="Pega aquí la URL o el token de la etiqueta"
+            value={manual}
+            onChange={(e) => setManual(e.target.value)}
+          />
+          <button
+            type="button"
+            className="button"
+            onClick={() => {
+              setOpen(false);
+              lookup(manual);
+            }}
+          >
+            Consultar
+          </button>
+        </div>
       </div>
       <ErrorBox message={err} />
     </div>
@@ -364,33 +557,40 @@ export function PhotoInput({ photos, setPhotos, onReading }) {
     }
   }
   return (
-    <div className="photo-picker">
-      <Field
-        label="Fotografías opcionales"
-        hint="Galería · Hasta cinco imágenes JPEG o PNG de 5 MB cada una."
-      >
-        {(rid) => (
+    <div className="photo-picker unified-photo-box">
+      <div className="photo-box-head">
+        <span>Evidencia fotográfica ({photos.length}/5)</span>
+        <small>JPEG o PNG · máx. 5 MB c/u</small>
+      </div>
+      <div className="photo-box-controls">
+        <Field
+          label="Fotografías opcionales"
+          hint="Selecciona desde tu dispositivo o usa la cámara en móvil."
+        >
+          {(rid) => (
+            <input
+              id={rid}
+              type="file"
+              accept="image/jpeg,image/png"
+              multiple
+              onChange={add}
+              disabled={reading}
+            />
+          )}
+        </Field>
+        <label className="camera-file button small">
+          <Camera size={16} aria-hidden="true" /> Tomar fotografía
           <input
-            id={rid}
+            className="sr-only-file"
+            aria-label="Tomar fotografía"
             type="file"
+            capture="environment"
             accept="image/jpeg,image/png"
-            multiple
             onChange={add}
             disabled={reading}
           />
-        )}
-      </Field>
-      <label className="camera-file">
-        <Camera size={17} /> Tomar fotografía
-        <input
-          aria-label="Tomar fotografía"
-          type="file"
-          capture="environment"
-          accept="image/jpeg,image/png"
-          onChange={add}
-          disabled={reading}
-        />
-      </label>
+        </label>
+      </div>
       {reading && <p role="status">Preparando fotografías…</p>}
       {photos.length > 0 && (
         <ul className="photo-previews">

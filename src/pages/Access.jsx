@@ -101,10 +101,23 @@ export function Login({ onLogin }) {
             cuidamos entre todos.
           </h1>
           <p>
-            Reporta una falla. Consulta su avance.
-            <br />
-            Ayúdanos a mantener nuestros espacios en buenas condiciones.
+            Reporta fallas en aulas, laboratorios y espacios comunes, sigue su
+            reparación paso a paso y confirma cuando queden resueltas.
           </p>
+          <div className="story-roles" aria-label="Perfiles del sistema">
+            <div>
+              <strong>Comunidad reportante</strong>
+              <span>Ubica el salón por mapa o QR, reporta y valida el cierre.</span>
+            </div>
+            <div>
+              <strong>Personal técnico</strong>
+              <span>Recibe asignaciones, documenta diagnóstico y entrega solución.</span>
+            </div>
+            <div>
+              <strong>Administración</strong>
+              <span>Clasifica prioridad, asigna responsables y supervisa calidad.</span>
+            </div>
+          </div>
           <div className="story-rule" />
           <span>REPORTE Y SEGUIMIENTO DE INCIDENCIAS</span>
         </div>
@@ -112,19 +125,21 @@ export function Login({ onLogin }) {
       </aside>
       <main className="login-main">
         <div className="login-form">
-          <div className="login-theme"><ThemePicker /></div>
+          <div className="login-theme">
+            <ThemePicker />
+          </div>
           <span className="mini-label">
             <span className="green-dot" /> Portal de infraestructura
           </span>
           <h2>
             {mode === "login"
-              ? "Bienvenido de nuevo"
+              ? "Iniciar sesión"
               : "Activa o recupera tu acceso"}
           </h2>
           <p className="muted">
             {mode === "login"
-              ? "Ingresa con tu cuenta institucional para continuar."
-              : "Usa la credencial temporal que te entregó administración. Es válida por 15 minutos y una sola vez."}
+              ? "Ingresa con tu correo institucional @toluca.tecnm.mx."
+              : "Pega la credencial temporal entregada por administración (vigente por 15 minutos y de un solo uso) y define tu contraseña."}
           </p>
           <ErrorBox message={err} />
           {success && (
@@ -165,6 +180,7 @@ export function Login({ onLogin }) {
                   label="Credencial temporal"
                   name="token"
                   autoComplete="off"
+                  placeholder="Código proporcionado por administración"
                   required
                 />
                 <Input
@@ -174,7 +190,7 @@ export function Login({ onLogin }) {
                   autoComplete="new-password"
                   minLength={12}
                   maxLength={128}
-                  hint="Al menos 12 caracteres, mayúscula, minúscula y número."
+                  hint="Mínimo 12 caracteres, combinando mayúscula, minúscula y número."
                   required
                 />
                 <Input
@@ -198,20 +214,20 @@ export function Login({ onLogin }) {
           </form>
           <button
             className="text-button"
+            type="button"
             onClick={() => {
               setMode(mode === "login" ? "activate" : "login");
               setErr("");
             }}
           >
             {mode === "login"
-              ? "Activar cuenta o recuperar acceso"
+              ? "¿Primera vez o sin contraseña? Activar o recuperar cuenta"
               : "Volver a iniciar sesión"}
           </button>
           <p className="login-help">
             <ShieldCheck size={17} /> Las cuentas son autorizadas por
-            administración.
-            <br />
-            Si olvidaste tu contraseña, solicita una credencial temporal.
+            administración. Si olvidaste tu contraseña, solicita una credencial
+            temporal.
           </p>
         </div>
         <footer>Instituto Tecnológico de Toluca · Infraestructura</footer>

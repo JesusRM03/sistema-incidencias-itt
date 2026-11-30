@@ -2,7 +2,7 @@ import { reveal } from "../navigation.js";
 import { FaultIcon } from "../components/FaultIcon.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, ArrowRight, ScanLine, CircleCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, ScanLine, CircleCheck, Check } from "lucide-react";
 import { api, post } from "../api";
 import { newKey, draftId, readDraft, saveDraft } from "../drafts";
 import { useLoad } from "../hooks/useLoad";
@@ -28,6 +28,7 @@ function emptyDraft() {
     pending: false,
   };
 }
+
 export function NewIncident({ userId }) {
   const id = draftId(userId);
   const { data: catalogs, error, reload } = useLoad("/catalogos");
@@ -36,10 +37,11 @@ export function NewIncident({ userId }) {
     let live = true;
     readDraft(id)
       .then((value) => {
-        if (live) setInitial({
-          value: value || emptyDraft(),
-          warning: value?.savedAt === null ? storageWarning : "",
-        });
+        if (live)
+          setInitial({
+            value: value || emptyDraft(),
+            warning: value?.savedAt === null ? storageWarning : "",
+          });
       })
       .catch(() => {
         if (live) setInitial({ value: emptyDraft(), warning: storageWarning });
@@ -61,6 +63,7 @@ export function NewIncident({ userId }) {
     );
   return <IncidentForm id={id} initial={initial} catalogs={catalogs} />;
 }
+
 function QrConfirmation({ token, onConfirm, onCancel }) {
   const { data, error, reload } = useLoad("/qr/" + encodeURIComponent(token));
   return (
@@ -72,7 +75,8 @@ function QrConfirmation({ token, onConfirm, onCancel }) {
       {data ? (
         <>
           <p className="qr-place" role="status">
-            <CircleCheck aria-hidden="true" /><strong>
+            <CircleCheck aria-hidden="true" />
+            <strong>
               {data.clave} · {data.nombre}
             </strong>
             <br />
@@ -102,18 +106,23 @@ function QrConfirmation({ token, onConfirm, onCancel }) {
     </section>
   );
 }
+
 function IncidentForm({ id, initial, catalogs }) {
   const location = useLocation();
   const [draft, setDraft] = useState(initial.value),
     latest = useRef(initial.value),
     [warning, setWarning] = useState(initial.warning),
     [savingDraft, setSavingDraft] = useState(false),
-    [savedAt, setSavedAt] = useState(initial.warning ? null : initial.value.savedAt),
+    [savedAt, setSavedAt] = useState(
+      initial.warning ? null : initial.value.savedAt,
+    ),
     [error, setError] = useState(""),
     [dup, setDup] = useState([]),
     [busy, setBusy] = useState(false),
     [reading, setReading] = useState(false),
-    [scanner, setScanner] = useState(() => new URLSearchParams(location.search).get("escanear") === "1"),
+    [scanner, setScanner] = useState(
+      () => new URLSearchParams(location.search).get("escanear") === "1",
+    ),
     [progress, setProgress] = useState(null),
     [invalid, setInvalid] = useState(null),
     lock = useRef(false),
@@ -121,6 +130,7 @@ function IncidentForm({ id, initial, catalogs }) {
   const params = new URLSearchParams(location.search);
   const qr = params.get("qr"),
     fromMap = params.get("espacio");
+
   const update = useCallback(
     (changes) => {
       const value = { ...latest.current, ...changes, savedAt: Date.now() };
@@ -143,17 +153,20 @@ function IncidentForm({ id, initial, catalogs }) {
     },
     [id],
   );
+
   const selectQr = useCallback(
     (token) => navigate("/nueva-incidencia?qr=" + token),
     [navigate],
   );
   const clearLocation = () => navigate("/nueva-incidencia", { replace: true });
+
   useEffect(() => {
     if (!fromMap || latest.current.pending) return;
     if (catalogs.espacio.some((s) => String(s.id) === fromMap))
       void update({ space: fromMap, difference: "" });
     navigate("/nueva-incidencia", { replace: true });
   }, [fromMap, catalogs, update, navigate]);
+
   useEffect(() => {
     let live = true;
     if (!draft.space || !draft.type || draft.pending) return;
@@ -168,17 +181,19 @@ function IncidentForm({ id, initial, catalogs }) {
         if (live) setDup(rows);
       })
       .catch(() => {
-        /* The server also checks for duplicates on submit. */
+        /* El servidor también valida coincidencias al enviar. */
       });
     return () => {
       live = false;
     };
   }, [draft.space, draft.type, draft.pending]);
+
   function select(changes) {
     if (changes.space && invalid?.name === "espacio") setInvalid(null);
     setDup([]);
     void update({ ...changes, difference: "" });
   }
+
   async function submit(e) {
     e.preventDefault();
     if (lock.current || reading || (qr !== null && !latest.current.pending))
@@ -199,9 +214,13 @@ function IncidentForm({ id, initial, catalogs }) {
           diferencia_duplicado: value.difference,
           fotos: value.photos.map(({ data }) => ({ data })),
         },
-        { headers: { "Idempotency-Key": value.key }, onProgress: value.photos.length ? setProgress : undefined },
+        {
+          headers: { "Idempotency-Key": value.key },
+          onProgress: value.photos.length ? setProgress : undefined,
+        },
       );
       await saveDraft(id, null).catch(() => {});
+      window.dispatchEvent(new Event("itt-notifications-updated"));
       navigate("/incidencias/" + result.id, {
         replace: true,
         state: { registered: result.folio },
@@ -217,6 +236,20 @@ function IncidentForm({ id, initial, catalogs }) {
       setBusy(false);
     }
   }
+
+  const chosenSpace = catalogs.espacio.find(
+    (s) => String(s.id) === String(draft.space),
+  );
+  const chosenBuilding = chosenSpace
+    ? catalogs.edificio.find((b) => b.id === chosenSpace.edificio_id)
+    : null;
+  const chosenType = catalogs.tipo_falla.find(
+    (t) => String(t.id) === String(draft.type),
+  );
+  const step1Done = Boolean(chosenSpace);
+  const step2Done =
+    Boolean(chosenType) && draft.description.trim().length >= 20;
+
   return (
     <>
       <Link className="back-link" to="/mis-incidencias">
@@ -225,8 +258,9 @@ function IncidentForm({ id, initial, catalogs }) {
       <PageHead
         eyebrow="REGISTRO DE INCIDENCIAS"
         title="Reportar una incidencia"
-        description="Describe la falla y confirma dónde ocurre."
+        description="Completa los dos pasos: indica dónde ocurre y describe la falla para generar tu folio."
       />
+
       {qr !== null && !draft.pending && (
         <QrConfirmation
           key={qr}
@@ -238,19 +272,46 @@ function IncidentForm({ id, initial, catalogs }) {
           }}
         />
       )}
+
       <div className="form-layout">
-        <form className="panel form-panel" onSubmit={submit} onInvalidCapture={(event) => {
-          const field = event.target;
-          if (field !== event.currentTarget.querySelector(":is(input,select,textarea):invalid")) return;
-          const messages = {
-            espacio: "Elige el aula o espacio.",
-            tipo: "Elige el tipo de falla.",
-            descripcion: "Describe la falla con al menos 20 caracteres.",
-            diferencia: "Explica qué distingue este reporte con al menos 10 caracteres.",
-          };
-          setInvalid({ name: field.name, message: messages[field.name] || field.validationMessage });
-          requestAnimationFrame(() => reveal(field));
-        }} onChange={(event) => { if (event.target.name === invalid?.name) setInvalid(null); }}>
+        <form
+          className="panel form-panel"
+          onSubmit={submit}
+          onInvalidCapture={(event) => {
+            const field = event.target;
+            if (
+              field !==
+              event.currentTarget.querySelector(
+                ":is(input,select,textarea):invalid",
+              )
+            )
+              return;
+            const messages = {
+              espacio: "Elige el aula o espacio.",
+              tipo: "Elige el tipo de falla.",
+              descripcion: "Describe la falla con al menos 20 caracteres.",
+              diferencia:
+                "Explica qué distingue este reporte con al menos 10 caracteres.",
+            };
+            setInvalid({
+              name: field.name,
+              message: messages[field.name] || field.validationMessage,
+            });
+            requestAnimationFrame(() => reveal(field));
+          }}
+          onChange={(event) => {
+            if (event.target.name === invalid?.name) setInvalid(null);
+          }}
+        >
+          <div className="creation-progress" aria-label="Avance del formulario">
+            <span className={step1Done ? "done" : "active"}>
+              {step1Done ? <Check size={14} aria-hidden="true" /> : "1"} Ubicación
+            </span>
+            <span className={step2Done ? "done" : step1Done ? "active" : ""}>
+              {step2Done ? <Check size={14} aria-hidden="true" /> : "2"} Detalle de la falla
+            </span>
+          </div>
+
           <fieldset
             disabled={busy || draft.pending || qr !== null}
             className="incident-fields"
@@ -266,7 +327,8 @@ function IncidentForm({ id, initial, catalogs }) {
                 setSpace={(space) => select({ space })}
               />
               <details
-                className="qr-details" open={scanner}
+                className="qr-details"
+                open={scanner}
                 onToggle={(e) => setScanner(e.currentTarget.open)}
               >
                 <summary>
@@ -275,12 +337,20 @@ function IncidentForm({ id, initial, catalogs }) {
                 {scanner && !qr && <QRScanner onToken={selectQr} />}
               </details>
             </div>
+
             <div className="form-section">
               <h2>
                 <span>02</span> Cuéntanos qué sucede
               </h2>
               <Select
-                error={invalid?.name === "tipo" ? invalid.message : ""} name="tipo" label={<span className="fault-label"><FaultIcon name={catalogs.tipo_falla?.find((t) => String(t.id) === String(draft.type))?.nombre} />Tipo de falla</span>}
+                error={invalid?.name === "tipo" ? invalid.message : ""}
+                name="tipo"
+                label={
+                  <span className="fault-label">
+                    <FaultIcon name={chosenType?.nombre} />
+                    Tipo de falla
+                  </span>
+                }
                 value={draft.type}
                 onChange={(e) => select({ type: e.target.value })}
                 required
@@ -292,37 +362,69 @@ function IncidentForm({ id, initial, catalogs }) {
                   </option>
                 ))}
               </Select>
-              <div className="fault-choices" role="group" aria-label="Categorías de falla">
-                {catalogs.tipo_falla.map((t) => <button type="button" key={t.id} className="button small" aria-pressed={String(draft.type) === String(t.id)} onClick={() => {setInvalid(null); select({type:String(t.id)});}}><FaultIcon name={t.nombre} />{t.nombre}</button>)}
+
+              <div
+                className="fault-choices"
+                role="group"
+                aria-label="Categorías de falla"
+              >
+                {catalogs.tipo_falla.map((t) => (
+                  <button
+                    type="button"
+                    key={t.id}
+                    className="button small"
+                    aria-pressed={String(draft.type) === String(t.id)}
+                    onClick={() => {
+                      setInvalid(null);
+                      select({ type: String(t.id) });
+                    }}
+                  >
+                    <FaultIcon name={t.nombre} />
+                    {t.nombre}
+                  </button>
+                ))}
               </div>
+
               <Textarea
                 label="Descripción"
-                error={invalid?.name === "descripcion" ? invalid.message : ""} name="descripcion"
+                error={invalid?.name === "descripcion" ? invalid.message : ""}
+                name="descripcion"
                 value={draft.description}
+                minCount={20}
                 onChange={(e) => update({ description: e.target.value })}
-                placeholder="¿Qué está fallando y cómo afecta el uso del espacio?"
+                placeholder="Ej. El proyector del aula enciende pero no muestra señal HDMI desde la mesa del docente."
                 minLength={20}
                 maxLength={2000}
-                rows={5}
+                rows={4}
                 required
               />
+
               <PhotoInput
                 photos={draft.photos}
                 setPhotos={(photos) => update({ photos })}
                 onReading={setReading}
               />
             </div>
+
             {(dup.length > 0 || draft.difference) && (
               <div className="form-section duplicate">
-                <h3>Ya hay reportes similares en este espacio</h3>
+                <h3>Ya hay reportes activos similares en este espacio</h3>
+                <p>
+                  Si se trata de otro equipo o una falla distinta en el mismo
+                  salón, indícalo abajo para evitar cancelaciones por duplicado:
+                </p>
                 {dup.map((row) => (
                   <p key={row.folio}>
                     <strong>{row.folio}</strong> · {row.estado}
                   </p>
                 ))}
                 <Textarea
-                  label="¿Qué hace diferente este reporte?" error={invalid?.name === "diferencia" ? invalid.message : ""} name="diferencia"
+                  label="¿Qué hace diferente este reporte?"
+                  error={invalid?.name === "diferencia" ? invalid.message : ""}
+                  name="diferencia"
                   value={draft.difference}
+                  minCount={10}
+                  placeholder="Ej. Es la luminaria del fondo junto a la ventana, distinta a la de la entrada."
                   onChange={(e) => update({ difference: e.target.value })}
                   minLength={10}
                   maxLength={1000}
@@ -331,8 +433,15 @@ function IncidentForm({ id, initial, catalogs }) {
               </div>
             )}
           </fieldset>
+
           <ErrorBox message={error || warning} />
-          {busy && progress !== null && <p role="status">{progress < 100 ? `Enviando fotografías · ${progress}%` : "Fotografías enviadas. Guardando el reporte…"}</p>}
+          {busy && progress !== null && (
+            <p role="status">
+              {progress < 100
+                ? `Enviando fotografías · ${progress}%`
+                : "Fotografías enviadas. Guardando el reporte…"}
+            </p>
+          )}
           {!busy && (
             <p role="status" className="draft-status">
               {draft.pending
@@ -340,7 +449,11 @@ function IncidentForm({ id, initial, catalogs }) {
                 : savingDraft
                   ? "Guardando borrador…"
                   : savedAt
-                    ? "Borrador guardado en esta pestaña a las " + new Date(savedAt).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })
+                    ? "Borrador guardado en esta pestaña a las " +
+                      new Date(savedAt).toLocaleTimeString("es-MX", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })
                     : ""}
             </p>
           )}
@@ -361,16 +474,39 @@ function IncidentForm({ id, initial, catalogs }) {
             </button>
           </div>
         </form>
+
         <aside className="form-aside">
-          <h3>Antes de enviar</h3>
-          <p>
-            Comprueba el espacio y describe cómo afecta la falla. Puedes volver
-            al borrador desde esta pestaña.
-          </p>
-          <p>
-            Al registrarlo recibirás un folio para consultar el estado y las
-            respuestas.
-          </p>
+          <span className="mini-label">RESUMEN DE TU REPORTE</span>
+          <h3>Vista previa antes de enviar</h3>
+          <dl className="draft-summary-list">
+            <div>
+              <dt>Ubicación</dt>
+              <dd>
+                {chosenSpace
+                  ? `${chosenSpace.clave} · ${chosenSpace.nombre} (${chosenBuilding?.clave || ""})`
+                  : "Pendiente de elegir"}
+              </dd>
+            </div>
+            <div>
+              <dt>Categoría</dt>
+              <dd>{chosenType ? chosenType.nombre : "Pendiente de elegir"}</dd>
+            </div>
+            <div>
+              <dt>Fotografías</dt>
+              <dd>
+                {draft.photos.length
+                  ? `${draft.photos.length} adjunta(s)`
+                  : "Sin fotos (opcional)"}
+              </dd>
+            </div>
+          </dl>
+          <hr />
+          <h3>¿Qué pasa al enviarlo?</h3>
+          <ol>
+            <li>Recibirás un folio único al instante.</li>
+            <li>Administración asignará un técnico responsable.</li>
+            <li>Podrás consultar avances públicos y confirmar el cierre cuando quede resuelto.</li>
+          </ol>
         </aside>
       </div>
     </>

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { post } from "../api";
 import { labelArtwork, downloadBatch } from "../labels";
-import { ErrorBox } from "./ui";
+import { ErrorBox, Select } from "./ui";
 
 export function QrLabels({ labels }) {
   const [printing, setPrinting] = useState(false),
@@ -81,26 +81,39 @@ export function QrLabels({ labels }) {
     </>
   );
 }
+
 export function QrBatch({ spaces, buildings }) {
   const [labels, setLabels] = useState([]),
+    [buildingFilter, setBuildingFilter] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [completed, setCompleted] = useState(0);
+
+  const activeBuildings = buildings.filter((b) => b.activo);
+  const activeBuildingIds = new Set(activeBuildings.map((b) => b.id));
   const selected = spaces.filter(
     (s) =>
-      s.activo && buildings.some((b) => b.id === s.edificio_id && b.activo),
+      s.activo &&
+      activeBuildingIds.has(s.edificio_id) &&
+      (!buildingFilter || String(s.edificio_id) === String(buildingFilter)),
   );
+
   async function generateAll() {
     setBusy(true);
     setLabels([]);
     setError("");
     setCompleted(0);
     const out = [];
+    const batchSize = 8;
     try {
-      for (const space of selected) {
-        out.push(
-          await labelArtwork(await post("/espacios/" + space.id + "/qr")),
+      for (let idx = 0; idx < selected.length; idx += batchSize) {
+        const slice = selected.slice(idx, idx + batchSize);
+        const generated = await Promise.all(
+          slice.map(async (space) =>
+            labelArtwork(await post("/espacios/" + space.id + "/qr")),
+          ),
         );
+        out.push(...generated);
         setCompleted(out.length);
       }
       setLabels(out);
@@ -113,23 +126,44 @@ export function QrBatch({ spaces, buildings }) {
       setBusy(false);
     }
   }
+
   return (
     <section className="panel form-panel">
-      <h2>Etiquetas QR por salón y lugar</h2>
-      <p>
-        {selected.length} espacios activos. La descarga conserva la versión
-        vigente.
-      </p>
-      <button
-        type="button"
-        className="button primary"
-        disabled={busy || !selected.length}
-        onClick={generateAll}
-      >
-        {busy
-          ? `Preparando ${completed} de ${selected.length}…`
-          : "Preparar todas las etiquetas"}
-      </button>
+      <div className="qr-batch-head">
+        <div>
+          <h2>Etiquetas QR por salón y edificio</h2>
+          <p className="muted">
+            {selected.length} espacios activos seleccionados. La descarga conserva la versión vigente.
+          </p>
+        </div>
+        <div className="qr-batch-controls">
+          <Select
+            label="Lote por edificio"
+            value={buildingFilter}
+            onChange={(e) => {
+              setBuildingFilter(e.target.value);
+              setLabels([]);
+            }}
+          >
+            <option value="">Todo el campus ({spaces.filter((s) => s.activo && activeBuildingIds.has(s.edificio_id)).length})</option>
+            {activeBuildings.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.clave} · {b.nombre}
+              </option>
+            ))}
+          </Select>
+          <button
+            type="button"
+            className="button primary"
+            disabled={busy || !selected.length}
+            onClick={generateAll}
+          >
+            {busy
+              ? `Preparando ${completed} de ${selected.length}…`
+              : "Preparar todas las etiquetas"}
+          </button>
+        </div>
+      </div>
       <ErrorBox message={error} />
       {labels.length > 0 && <QrLabels labels={labels} />}
     </section>

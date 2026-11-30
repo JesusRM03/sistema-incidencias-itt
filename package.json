@@ -11,6 +11,7 @@
     "server": "node --env-file=.env server/index.js",
     "db:migrate": "node --env-file=.env scripts/migrate.js",
     "db:bootstrap": "node --env-file=.env scripts/bootstrap.js",
+    "db:campus": "node scripts/seed-campus.js",
     "db:demo": "node --env-file=.env scripts/demo.js",
     "test": "node --test tests/*.test.js",
     "test:integration": "node --env-file=.env --test tests/integration/*.test.js",
